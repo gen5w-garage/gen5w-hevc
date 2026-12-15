@@ -1,0 +1,21 @@
+[nemesis]
+version=1.2
+id=media.hevc
+name=H.265 video decoding
+type=application,service
+package-version=0.2.2
+os="*.USA.*.260903"
+models=any
+preinstall=scripts/pre.sh
+
+[app.0]
+kind=sh
+path=bin/status.sh
+uid=root
+
+[service.0]
+name=check
+kind=sh
+path=svc/check.sh
+uid=root
+mode=background

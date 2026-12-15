@@ -1,0 +1,61 @@
+#!/system/bin/sh
+# LivePatch exec tool for media.hevc ([patch.N] in NEMESIS.data, engine=exec):
+#
+#   lp-delta <delta> <patched md5> <in> <out>
+#
+# Rebuilds the patched library at <out> from <in> with an lpatch delta. lpatch writes a result only
+# when <in> is the exact stock file the delta was made from. Exit 0 with <out> written; 10 when <in>
+# already is the patched file (LivePatch passes it through); 1 otherwise, with the reason on the
+# last line, which LivePatch shows. <delta> is relative to the package. LivePatch runs the tool
+# from its own copy of the package, without scripts/, so this file needs nothing from there and
+# finds the package from its own path.
+[ $# = 4 ] || { echo "lp-delta: usage: lp-delta <delta> <patched md5> <in> <out>"; exit 1; }
+delta=$1
+want=$2
+in=$3
+out=$4
+case $0 in
+    */bin/lp-delta) root=${0%/bin/lp-delta} ;;
+    *) root=. ;;
+esac
+case $delta in
+    /*) ;;
+    *) delta=$root/$delta ;;
+esac
+lpatch=$root/files/lpatch
+lib=${delta##*/}
+lib=${lib%.lpd}
+
+[ -s "$in" ] || { echo "lp-delta: $lib: no input file"; exit 1; }
+set -- $(md5 "$in" 2>/dev/null)
+got=${1:-}
+if [ "$got" = "$want" ]; then
+    echo "lp-delta: $lib is already the patched file"
+    exit 10
+fi
+[ -s "$delta" ] || { echo "lp-delta: $lib: the delta is missing from the package"; exit 1; }
+# Unzipping may drop the mode bits.
+[ -x "$lpatch" ] || chmod 755 "$lpatch" 2>/dev/null
+if [ -e "$out" ]; then rm "$out" 2>/dev/null; fi
+res=$("$lpatch" delta "$delta" "$in" "$out" 2>&1)
+rc=$?
+if [ "$rc" != 0 ]; then
+    if [ -e "$out" ]; then rm "$out" 2>/dev/null; fi
+    case $res in
+        *status=MISMATCH*)
+            echo "lp-delta: $lib is not the stock file this package was made for (md5 ${got:-unreadable}); nothing built" ;;
+        *)
+            nl='
+'
+            echo "lp-delta: $lib: lpatch failed ($rc): ${res##*$nl}" ;;
+    esac
+    exit 1
+fi
+set -- $(md5 "$out" 2>/dev/null)
+if [ "${1:-}" != "$want" ]; then
+    if [ -e "$out" ]; then rm "$out" 2>/dev/null; fi
+    echo "lp-delta: $lib: the rebuilt file is not the expected one; nothing built"
+    exit 1
+fi
+echo "lp-delta: $lib rebuilt ($want)"
+exit 0
